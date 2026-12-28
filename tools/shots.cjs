@@ -57,11 +57,15 @@ const settle = (page) =>
 
 // Where the walker stands, read from the game's own save, which it writes when
 // the page is hidden. The old record goes first, so it cannot be read again.
+// Saving can also drop the page's spot link, so the link is set aside meanwhile.
 const pose = async (page) => {
   const p = await page.evaluate(() => {
     const key = () => Object.keys(localStorage).find((k) => /^tokyo-walk:\d+$/.test(k));
     if (key()) localStorage.removeItem(key());
+    const href = location.href;
+    if (location.hash) history.replaceState(null, '', href.split('#')[0]);
     dispatchEvent(new Event('pagehide'));
+    if (location.href !== href) history.replaceState(null, '', href);
     return JSON.parse(localStorage.getItem(key()));
   });
   if (!p) throw new Error('The game did not save a position to check');

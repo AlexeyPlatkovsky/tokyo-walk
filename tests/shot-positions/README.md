@@ -22,12 +22,14 @@ and the output says how far.
 
 The test runs the tool on temporary copies of the ward that expose the walker
 and camera. `trace.cjs` notes both at each screenshot, independently of the
-tool's own check. Spots must match within 0.2 m and 1 degree, in the light the
-filename names. Every case also checks the filenames, the image size, that one
+tool's own check. The walker must be within 0.2 m and 1 degree of the spot, or
+of the stop in the ward's list, in the light the filename names. The camera
+must face the same way, at the walker's eye or up to 6 m straight behind. Every case also checks the filenames, the image size, that one
 page served the whole run and that nothing used the network.
 
 - **mixed** visits stop 9 and Bentendō's doors, 87 m away, in all three lights,
-  with the game's periodic save off.
+  with the game's periodic save off. The last link must still be in the address
+  at the stop.
 - **saves** repeats that with the save running constantly. A save clears a link
   the walker has left, which hid the fault at some timings.
 - **race** saves just as the game hears of a new link. Clearing the link and

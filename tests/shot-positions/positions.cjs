@@ -36,7 +36,8 @@ const traced = swap(
   html,
   'function linkedPlace() {',
   `window.__shotPose = () => ({ x: player.x, z: player.z, deg: (player.yaw * 180 / PI % 360 + 360) % 360, mode,
-  camera: camera.position.toArray() });
+  camera: camera.position.toArray(), cameraDeg: (-camera.rotation.y * 180 / PI % 360 + 360) % 360, hash: location.hash,
+  stops: stops.map(([, , x, z, yaw]) => [x, z, yaw * 180 / PI]) });
 function linkedPlace() {`,
 );
 const SAVE = 'setInterval(savePlace, 5000)',
@@ -56,9 +57,9 @@ const builds = {
 
 const mixed = ['--stops', '9', '--at', HALL, '--light', LIGHTS.join()];
 const cases = {
-  mixed: { build: 'idle', args: mixed, names: [POND, at(HALL)] },
+  mixed: { build: 'idle', args: mixed, names: [POND, at(HALL)], stale: true },
   saves: { build: 'busy', args: mixed, names: [POND, at(HALL)] },
-  race: { build: 'race', args: mixed, names: [POND, at(HALL)] },
+  race: { build: 'race', args: mixed, names: [POND, at(HALL)], stale: true },
   // The spot is the first and only view of a fresh browser.
   night: { build: 'idle', args: ['--stops', '0', '--at', HALL, '--light', 'night'], names: [at(HALL)], lights: ['night'] },
   spots: {
@@ -80,7 +81,6 @@ function jpegSize(name) {
 }
 
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'shot-positions-'));
-const reached = {}; // view name -> poses seen, across cases
 function run(name) {
   const c = cases[name],
     dir = path.join(temp, name),
@@ -122,7 +122,7 @@ function check({ name, code, output, dir, rows, seconds }) {
     if (c.names) {
       const want = lights.flatMap((l) => c.names.map((n) => `${n}-${l}.jpg`)).sort();
       if (want.join() !== files.join()) bad.push(`saved ${files.join(' ') || 'nothing'}`);
-    } else if (files.length < 2 || files.some((f, i) => !f.startsWith(String(i + 1).padStart(2, '0') + '-')))
+    } else if (files.length !== shots[0]?.stops.length || files.some((f, i) => !f.startsWith(String(i + 1).padStart(2, '0') + '-')))
       bad.push(`the default route saved ${files.join(' ')}`);
     for (const f of files) {
       const size = jpegSize(path.join(dir, f));
@@ -133,17 +133,27 @@ function check({ name, code, output, dir, rows, seconds }) {
     const [, view, light] = /^(.*)-(day|golden|night)\.jpg$/.exec(r.file);
     if (LIGHTS[r.mode] !== light) bad.push(`${r.file} was taken in ${LIGHTS[r.mode]}`);
     const spot = [HALL, ROAD].find((s) => at(s) === view);
-    const [x, z, deg] = spot ? spot.split(',').map(Number) : [];
-    // A spot must match its request. A stop must match its first visit.
-    const want = spot ? { x, z, deg } : (reached[view] ??= r);
-    const off = Math.hypot(r.x - want.x, r.z - want.z),
-      turn = Math.abs(((((r.deg - want.deg) % 360) + 540) % 360) - 180);
+    // Where the request, or the ward's own list of stops, puts the walker.
+    const [x, z, deg] = spot ? spot.split(',').map(Number) : r.stops[+view.slice(0, 2) - 1];
+    const angle = (a, b) => Math.abs(((((a - b) % 360) + 540) % 360) - 180);
+    const off = Math.hypot(r.x - x, r.z - z),
+      turn = angle(r.deg, deg);
+    // The camera that drew the picture is at the walker's eye, or up to 6 m
+    // straight behind it, and looks the same way.
+    const [cx, cz] = [r.camera[0] - x, r.camera[2] - z],
+      [fx, fz] = [Math.sin((deg * Math.PI) / 180), -Math.cos((deg * Math.PI) / 180)];
+    const back = -(cx * fx + cz * fz),
+      aside = Math.abs(cx * fz - cz * fx);
+    const astray = aside > 0.2 || back < -0.2 || back > 6 || angle(r.cameraDeg, deg) > 1;
+    if (astray) bad.push(`${r.file} was drawn from ${r.camera.map((v) => v.toFixed(1)).join(', ')} facing ${r.cameraDeg.toFixed(0)}°`);
+    // The fault needs the last link still in the address at the map stop.
+    if (c.stale && !spot && light !== 'day' && r.hash !== '#at=' + HALL) bad.push(`${r.file} did not keep the last link: "${r.hash}"`);
     const wrong = off > 0.2 || turn > 1;
     if (wrong) bad.push(`${r.file} was taken ${off.toFixed(1)} m and ${turn.toFixed(0)}° away`);
     if (name !== 'stops' || wrong)
       console.log(
         `  ${r.file.padEnd(34)} walker ${r.x.toFixed(1)}, ${r.z.toFixed(1)}, ${r.deg.toFixed(0)}°  camera ` +
-          `${r.camera.map((v) => v.toFixed(1)).join(', ')}  off by ${off.toFixed(2)} m, ${turn.toFixed(1)}°`,
+          `${r.camera.map((v) => v.toFixed(1)).join(', ')}, ${r.cameraDeg.toFixed(0)}°  off by ${off.toFixed(2)} m, ${turn.toFixed(1)}°`,
       );
   }
   console.log(`${bad.length ? 'FAIL' : 'ok  '} ${name}: ${shots.length} pictures in ${seconds.toFixed(1)} s`);
